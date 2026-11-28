@@ -26,3 +26,10 @@ Same contract as the provided ones (asr_demo/contract.py). Uncomment and adapt (
 #         ...                                   # load the model ONCE
 #     def transcribe(self, audio: np.ndarray) -> str:
 #         ...
+from asr_demo.backends import CTCWithLM, register, get
+from speech.streaming_live import LocalAgreementBackend
+
+register("student/ctc960+3gram", "wav2vec2-base-960h + our 3-gram (alpha 0.5, beta 1, N_beam 50)")(
+    lambda: CTCWithLM("facebook/wav2vec2-base-960h", "lm/3-gram.pruned.1e-7.arpa", alpha=0.5, beta=1.0, beam=50))
+register("student/local-agreement(ctc960+3gram)", "our LocalAgreement-2, 0.5 s step, around ctc960+3gram")(
+    lambda: LocalAgreementBackend(get("student/ctc960+3gram"), step_s=0.5))
