@@ -1,6 +1,6 @@
 # Project S: real-time speech recognition for a push-to-talk assistant on a laptop
 
-Group: Grace Silva, Anastassia Fugier, Eliote Verchère, Yoan. M2 ISD 26-27, Data science, Université Paris-Saclay.
+Group: Grace Silva, Anastassia Fugier, Eliote Verchère, Yoan Le Nevez. M2 ISD 26-27, Data science, Université Paris-Saclay.
 Decision log: `DECISIONS.md` (D1-D5). Detailed limits: `LIMITS.md`. Day reports: `DAY1_EVALUATION.md`,
 `DAY2_EVALUATION.md`.
 
@@ -47,10 +47,12 @@ buffer is re-decoded every `step` seconds, and a word is committed (shown, never
 hypotheses agree on it. We compared this with the provided native streaming transducer (FastConformer, 114M, int8).
 We set the budget from the use case, predicted the wait and the WER before the demo, then checked the prediction live
 in the browser demo with our own voices.
-- D5: wav2vec2-base-960h + LocalAgreement-2, step 0.5 s.
+- D5: wav2vec2-base-960h + our 3-gram + LocalAgreement-2, step 0.5 s (chosen without LM before the demo; the 3-gram was added after the demo, once measured in streaming and on our own commands).
 
-**Final: limits.** A controlled study with white noise at fixed SNRs on our system and on the reference; a second one
-with base-100h with and without the 3-gram in noise; and the 3-gram re-measured on base-960h (an update of D4).
+**Final: limits and our own voices.** A controlled study with white noise at fixed SNRs on our system and on the
+reference; base-100h with and without the 3-gram in noise; the 3-gram re-measured on base-960h (an update of D4) and
+in streaming; and 44 recordings of assistant commands by the four of us (with an English and a French accent for one
+speaker), replayed on our two systems and on the reference.
 
 ## Benchmark protocol
 
@@ -63,6 +65,7 @@ with base-100h with and without the 3-gram in noise; and the 3-gram re-measured 
 | Day 3, streaming | the same 20 test-clean utterances (137 s) for every system; word end times from a CTC forced alignment | the demo laptop (10 cores) | `wer_stream`, `lag_p50/p90`, `finish_p50`, RTF, `behind_frac` | rows `task=asr_streaming, cfg_milestone=d3` |
 | Day 3, demo | replay of 8 utterances; 6 live recordings of 5 commands (29 words); uploaded WAV files | the demo laptop | first partial, wait after release, RTF, WER | rows `task=demo`, `demo_replay`, `demo_from_file` |
 | Limits | the same 20 utterances + white noise (clean, 20, 10, 5, 0 dB), fixed seed per utterance | laptop CPU | `wer_stream`, `finish_p50` | `results/limits_noise*.csv` |
+| Our commands | 44 recordings of English assistant commands, 4 speakers, 254 words (one speaker with an English and a French accent); same audio on 3 systems | laptop CPU (WER only) | WER | `results/commands_replay.jsonl`, `results/demo_recordings/` |
 
 Each configuration was run once. Every comparison uses the same utterances for every system (paired), but we report
 no confidence intervals (see Limits).
@@ -91,58 +94,65 @@ errors.
 | System | WER | wait after release | commit lag p50 | in budget? |
 |---|---:|---:|---:|---|
 | reference transducer (native) | 2.1% | 37 ms | 0.63 s | yes |
-| **wav2vec2-960h + LocalAgreement, step 0.5 s (ours)** | 3.4% | 97 ms | 0.82 s | yes |
+| **wav2vec2-960h + 3-gram + LocalAgreement, step 0.5 s (deployed)** | 2.35% | 98 ms | 0.82 s | yes |
+| wav2vec2-960h + LocalAgreement, step 0.5 s, no LM | 3.4% | 97 ms | 0.82 s | yes |
 | wav2vec2-960h + LocalAgreement, step 1 / 2 s | 3.4% | 85 / 103 ms | 1.51 / 2.71 s | yes |
 | whisper-tiny + LocalAgreement, step 0.5 / 1 / 2 s | 5.5 / 5.2 / 4.7% | 442 / 290 / 287 ms | 1.09-2.95 s | no (wait) |
 
 The reference transducer is the only point on the front: it dominates every re-decoded system. Among our systems,
-wav2vec2 dominates Whisper, which is outside the budget. The step does not change wav2vec2's WER but trades lag for
+wav2vec2 dominates Whisper, which is outside the budget, and the 3-gram lowers wav2vec2's WER from 3.4% to 2.35% at
+the same wait. The step does not change wav2vec2's WER but trades lag for
 compute. Step 0.5 s shows words about 2 s earlier than step 2 s and never falls behind (RTF 0.16).
 
 ## Pipeline
 
-**Deployed system (D5):** browser microphone, 16 kHz, 100 ms chunks, sent over WebSocket to
-`LocalAgreementSession` around wav2vec2-base-960h with greedy CTC (`speech/streaming_live.py`). The whole buffer is
-re-decoded every 0.5 s of new audio, and the words two consecutive hypotheses agree on are committed. At release,
-one last full decoding gives the final text.
+**Deployed system (D5):** browser microphone, 16 kHz, 100 ms chunks, sent over WebSocket to `LocalAgreementSession`
+around wav2vec2-base-960h decoded by prefix beam search with our LibriSpeech 3-gram (alpha 0.5, beta 1, N_beam 50;
+`student/ctc960+3gram` in `my_backends.py`). The whole buffer is re-decoded every 0.5 s of new audio, and the words two
+consecutive hypotheses agree on are committed. At release, one last full decoding gives the final text.
 
-**Why this system.** It meets the budget, it is our own pipeline (the D3 model, our streaming policy), and an explicit
-LM can be added to it and retrained on the assistant's commands, which the implicit LM of Whisper does not allow.
-The provided transducer is better on every axis. It is the bar to beat, and the system we would switch to in a noisy
-room (see Limits).
+**Why this system.** It meets the budget (2.35% WER, 98 ms wait on read speech), it is our own pipeline (the D3 model,
+the D4 explicit LM, our streaming policy), and its LM can be retrained on the assistant's commands, which the implicit
+LM of Whisper does not allow. The provided transducer is better on every axis and much more robust to accents and
+noise: it is the bar to beat, and the system we would switch to for accented users or a noisy room (see Limits).
 
-**Prediction against measurement** (D5). For a 3 s command we predicted a first text after about 1 s, a wait of
-about 0.1 s and a WER of about 3.4%. Live, with our voices:
-- **Wait: held.** 99-199 ms, median 107 ms.
+**Prediction against measurement** (D5). Before the demo, for the system without LM and a 3 s command, we predicted a
+first text after about 1 s, a wait of about 0.1 s and a WER of about 3.4%. Live, with our voices:
+- **Wait: held.** 99-199 ms, median 107 ms; it grows with the length of the request.
 - **First text: not held.** 1.3-1.8 s, because of the silence before speaking and because LocalAgreement needs two
   agreeing hypotheses.
-- **WER: not held.** About 10% (3 errors in 29 words: "weazor", "join" for "Yoan", "cor"), because of non-native
-  accents, a name absent from LibriSpeech and a laptop microphone. The reference also rose, to about 17%. On 29 words
-  the two are not significantly different.
+- **WER: not held.** About 10% on 29 words ("weazor", "join" for "Yoan", "cor"): non-native accents, a name absent
+  from LibriSpeech, a laptop microphone. The reference also rose, to about 17%.
 
-**Next step.** Add the 3-gram to base-960h: offline it removes a sixth of the errors (3.39% to 2.85%). Retrained on
-the commands, it would fix names such as "Yoan".
+**Why we added the 3-gram after the demo.** In streaming on the demo laptop it lowers the WER from 3.4% to 2.35% for
+1 ms more wait. On 254 words of our own commands it lowers it from 33.1% to 24.8% (better on 13 recordings, worse on 2,
+sign test p ≈ 0.007). It corrects words the ear almost heard ("hadmiric miric … choping lists" → "had milk eggs and
+bread to my shopping list", "pol anastacia" → "call anastasia"), but it cannot fix a name it does not know ("call yoan"
+→ "call on") and sometimes turns an error into a plausible book word ("calm mother", "razor").
+
+**Next step.** Retrain the 3-gram on the assistant's commands and names.
 
 ## Limits
 
 Full details and evidence in `LIMITS.md`.
-- **Noise (controlled study).** Our system meets the 5% budget only on clean audio: 3.4% clean, 5.5% at 20 dB,
-  17.8% at 10 dB, 51% at 5 dB and 85% at 0 dB. The reference degrades much more slowly (3.4%, 5.5%, 8.6% and 28.5%).
-  Our choice is valid in a quiet room only (`results/figures/limits_noise.png`).
+- **Accents.** On our own commands the WER is far higher than on LibriSpeech: 24.8% with the 3-gram (33.1% without)
+  against 2.35%. For one speaker reading the same 5 commands, a French accent triples the errors of the ear (15.6% to
+  40.6%) and the 3-gram does not help (40.6%); the reference transducer stays at 12.5%.
+- **Noise (controlled study, system without LM).** Our system meets the 5% budget only on clean audio: 3.4% clean,
+  5.5% at 20 dB, 17.8% at 10 dB, 51% at 5 dB and 85% at 0 dB. The reference degrades much more slowly (3.4%, 5.5%,
+  8.6% and 28.5%) (`results/figures/limits_noise.png`).
 - **The LM in noise.** With base-100h, the 3-gram helps at every SNR, but the share of errors it corrects falls from
-  about a quarter (clean, 20 dB) to 6% at 0 dB. It cannot rebuild an utterance the acoustic model has lost. Unlike
-  day 1, where the LM matched the test digits, a book-text LM with α tuned on clean speech helps little in noise
-  (`results/figures/limits_noise_3gram.png`).
-- **Our voices, names and language.** About 10% WER live, against 3.4% on LibriSpeech. Names and domain words are
-  fragile without an LM, and a French command fails on every system (English-only models).
-- **Machine and length.** The wait was 97 ms on the demo laptop but about 300 ms on a slower laptop, which is over
+  about a quarter (clean, 20 dB) to 6% at 0 dB: it cannot rebuild what the ear has lost
+  (`results/figures/limits_noise_3gram.png`). The deployed system with the 3-gram was not re-measured in noise.
+- **Names and language.** The book-text 3-gram does not know names ("yoan" → "on", "eliote" → "eliot") and a French
+  command fails on every system (English-only models).
+- **Machine and length.** The wait was 98 ms on the demo laptop but about 0.3 s on a slower laptop, which is over
   budget. It grows with the length of the request (199 ms at 6.6 s), so long dictation would exceed the budget.
 - **Implicit-LM hallucinations.** On noisy uploads, Whisper looped on a phrase ("come on, …", or "i'll see you in a
   minute" more than 50 times) with waits of 8-16 s. CTC made phonetic errors but invented nothing. This supports an
   explicit, controllable LM (D4).
-- **Statistics.** The sets are small (20 utterances for streaming, 29 live words), each configuration was run once,
-  only white noise was tested on the neural systems, and we report no confidence intervals. A paired bootstrap (L5)
-  is the next check.
+- **Statistics.** 20 utterances for streaming and noise, 254 words and 4 speakers for our commands (2 of them with few
+  recordings), each configuration run once, only white noise tested on the neural systems.
 
 ## Reproducibility
 
@@ -159,6 +169,8 @@ Full details and evidence in `LIMITS.md`.
 | D4 update (base-960h) | `python -m speech.ctc_lm --arpa data/lm/3-gram.pruned.1e-7.arpa --model facebook/wav2vec2-base-960h` |
 | Day 3, streaming | `python -m speech.streaming_sim`, then `python plot_streaming_pareto.py` |
 | Day 3, replay and demo | `python -m asr_demo.replay --librispeech data/LibriSpeech --n 8 --backends ...`; `python -m asr_demo.server` |
+| Deployed system in streaming | `python -m speech.streaming_sim --models student/ctc960+3gram --steps 0.5 --out results/streaming_ctc960_3gram.csv` |
+| Our commands on 3 systems | `python -m asr_demo.replay --backends "student/local-agreement(wav2vec2-base-960h)" "student/local-agreement(ctc960+3gram)" "reference/fastconformer-114M-int8" --jsonl results/commands_replay.jsonl` |
 | Limits | `python -m speech.limits_noise`; with `--models facebook/wav2vec2-base-100h hf/wav2vec2-base-100h+3gram` and separate `--jsonl/--out/--fig` for the LM study |
 | Smoke test (< 10 min) | `bash run_smoke.sh` |
 
@@ -167,13 +179,13 @@ the machine (see Limits): day 3 numbers come from the demo laptop.
 
 ## Contributions
 
-*(First version, built from the commit history: to be checked by each member.)*
+*(Built from the commit history.)*
 
 | Member | Day 1 | Day 2 | Day 3 and final |
 |---|---|---|---|
-| **Grace Silva** | `recognise_isolated` (isolated-digit recognition) | `bench_model` and the model-zoo benchmark; CTC + LM runs, figures and write-up; decisions D3 and D4; `DAY2_EVALUATION.md` | budget and `pareto.yaml`; decision D5 (prediction, demo analysis); WAV upload in the demo (`demo_from_file`); both limits studies (`speech/limits_noise.py`), the 3-gram on base-960h (D4 update), `LIMITS.md`; streaming Pareto figure; voice in the demo recordings |
-| **Anastassia Fugier** | acoustic-model sweep (isolated digits, Pareto filter), n-gram LMs and perplexity, beam pruning and silence handling, decision D2, `DAY1_EVALUATION.md` | repository and course updates (merges) | `local_agreement`, `simulate_streaming`, `stream_native`; streaming measurements on the demo laptop; `LocalAgreementSession` (live); live demo, recordings, replays and the Whisper hallucination captures |
-| **Eliote Verchère** | word-loop decoder for connected digits (`_build`, `decode_emissions`) | `greedy_ctc` | analysis and discussion of the decisions and of the results *(to complete)* |
-| **Yoan** | bigram LM in the decoder, connected-digit benchmark, plots and decision D1 | `sweep` (greedy, beam without LM, beam + 3-gram rows) | analysis and discussion of the decisions and of the results *(to complete)* |
+| **Grace Silva** | `recognise_isolated` (isolated-digit recognition) | `bench_model` and the model-zoo benchmark; CTC + LM runs, figures and write-up; decisions D3 and D4; `DAY2_EVALUATION.md` | budget and `pareto.yaml`; decision D5 (prediction, demo analysis); WAV upload in the demo (`demo_from_file`); both limits studies (`speech/limits_noise.py`), the 3-gram on base-960h (D4 update), `LIMITS.md`; streaming Pareto figure; command recordings and their replay on 3 systems; `REPORT.md` |
+| **Anastassia Fugier** | acoustic-model sweep (isolated digits, Pareto filter), n-gram LMs and perplexity, beam pruning and silence handling, decision D2, `DAY1_EVALUATION.md` | repository and course updates (merges) | `local_agreement`, `simulate_streaming`, `stream_native`; streaming measurements on the demo laptop; `LocalAgreementSession` (live); live demo, recordings, replays and the Whisper hallucination captures; wav2vec2-960h + 3-gram streaming measurement |
+| **Eliote Verchère** | word-loop decoder for connected digits (`_build`, `decode_emissions`) | `greedy_ctc` | command recordings with an English and a French accent; analysis and discussion of the decisions |
+| **Yoan Le Nevez** | bigram LM in the decoder, connected-digit benchmark, plots and decision D1 | `sweep` (greedy, beam without LM, beam + 3-gram rows) | command recordings and the first paired comparison with and without LM; analysis and discussion of the decisions |
 
 All four members took part in the decisions and will defend all of them at the oral.

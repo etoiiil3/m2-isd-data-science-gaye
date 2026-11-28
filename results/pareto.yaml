@@ -3,4 +3,4 @@ quality: {column: wer_stream, direction: min}
 cost:    {column: finish_p50, direction: min}
 budget:  0.2
 claimed_front: [reference/fastconformer-114M-int8]
-chosen: facebook/wav2vec2-base-960h (local-agreement-2, step 0.5 s)
+chosen: student/ctc960+3gram (local-agreement-2, step 0.5 s)

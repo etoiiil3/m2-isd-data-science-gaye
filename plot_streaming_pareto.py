@@ -15,7 +15,8 @@ rows = [json.loads(l) for l in open("results/results.jsonl") if l.strip()]
 df = pd.DataFrame([r for r in rows if r.get("task") == "asr_streaming" and r.get("cfg_milestone") == "d3"])
 df = df.drop_duplicates(["model", "cfg_policy", "cfg_step_s"], keep="last")
 names = {"openai/whisper-tiny.en": "whisper-tiny + LocalAgreement",
-         "facebook/wav2vec2-base-960h": "wav2vec2-960h + LocalAgreement (ours)",
+         "facebook/wav2vec2-base-960h": "wav2vec2-960h + LocalAgreement, no LM",
+         "student/ctc960+3gram": "wav2vec2-960h + 3-gram + LocalAgreement (deployed)",
          "reference/fastconformer-114M-int8": "reference transducer (native streaming)"}
 fig, axes = plt.subplots(1, 2, figsize=(12, 4.6))
 for model, g in df.groupby("model", sort=False):

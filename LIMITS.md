@@ -1,11 +1,12 @@
 # Limits of our deployed system
 
-Deployed system (decision D5): **wav2vec2-base-960h + our LocalAgreement-2, step 0.5 s, greedy CTC, no LM**,
+Deployed system (decision D5): **wav2vec2-base-960h + our 3-gram (alpha 0.5, beta 1, N_beam 50) + LocalAgreement-2,
+step 0.5 s**,
 on a laptop CPU, for a push-to-talk assistant (short English commands of 2-3 s).
 Budget: wait after release ≤ 0.2 s and WER ≤ 5%.
 This file gathers every limit we measured or observed. It is the source of the "Limits" section of REPORT.md.
 
-## 1. Controlled limits study: white noise (the graded study)
+## 1. Controlled limits study: white noise (the graded study, measured before the 3-gram was added)
 
 **Protocol.** Same 20 LibriSpeech test-clean utterances as `speech.streaming_sim` (137 s of audio). White noise is
 added at a fixed signal-to-noise ratio with the provided `speech/degrade.py`, with the same noise (fixed seed per
@@ -32,24 +33,24 @@ transducer (this is the first "Would change our mind if" condition of D5).
 **Link with day 1.** With the GMM-HMM, the LM helped most in noise (D1). Section 2b measures the same question for
 the neural model.
 
-## 2. No language model in the deployed system
+## 2. The 3-gram on base-960h: offline, in streaming and on our own commands
 
-D4 chose an explicit LM (CTC + 3-gram) on wav2vec2-base-100h, but the model chosen in D3, and deployed in D5, is
-base-960h, and it runs without LM. We re-ran the D4 protocol on base-960h (same 200 utterances, grid on the first
-100, best point once on the other 100).
+D4 chose an explicit LM on base-100h; the model chosen in D3 is base-960h. We measured the 3-gram on base-960h three
+ways before adding it to the deployed system.
 
-**Evidence:** rows `task=ctc_decoding, cfg_milestone=final`; `results/speech_ctc_lm/ctc_lm_wav2vec2-base-960h.csv`.
+| | no LM | + 3-gram | evidence |
+|---|---:|---:|---|
+| offline, D4 protocol (100 test utterances) | 3.39% | 2.85% (-16%) | rows `task=ctc_decoding, cfg_milestone=final`; `results/speech_ctc_lm/ctc_lm_wav2vec2-base-960h.csv` |
+| streaming, LocalAgreement step 0.5 s (20 utterances, demo laptop) | 3.39%, wait 97 ms | 2.35% (-31%), wait 98 ms | rows `task=asr_streaming, cfg_milestone=d3`; `results/streaming_ctc960_3gram.csv` |
+| our commands (44 recordings, 254 words, 4 speakers) | 33.1% | 24.8% (-25%) | `results/commands_replay.jsonl` |
 
-| test set (100 utterances) | base-100h (D4) | base-960h (final) |
-|---|---:|---:|
-| greedy, no LM | 5.92% | 3.39% |
-| beam, no LM | 6.19% | 3.28% |
-| beam + 3-gram (alpha 0.5, beta 1) | 3.93% | 2.85% |
-| relative gain of the 3-gram | -34% | -16% |
-
-**Finding.** The 3-gram still helps on base-960h offline, but its relative gain is halved: the 960h model makes fewer
-acoustic errors, so the LM has fewer to correct, as anticipated in D4. As on day 2, alpha 2 is worse than no LM.
-**Not measured:** the 3-gram on base-960h **in streaming** and **in noise** (section 2b measures both on base-100h).
+**Finding.** The 3-gram helps in every setting at no cost in wait. On our commands it is better on 13 recordings,
+worse on 2 and equal on 29 (sign test p ≈ 0.007). Its gain is halved offline compared with base-100h (-34%), because
+the 960h model makes fewer acoustic errors, as anticipated in D4.
+**What it cannot do.** It corrects words the ear almost heard ("hadmiric miric … choping lists" → "had milk eggs and
+bread to my shopping list"), but it does not know names ("call yoan" → "call on") and sometimes turns an error into a
+plausible book word ("call my mother" → "calm mother", "weazor" → "razor"): it was trained on book text, not on
+assistant commands.
 
 ## 2b. Does the 3-gram help more in noise? (same protocol as section 1, base-100h with and without LM)
 
@@ -80,18 +81,26 @@ laptop). For reference, at 5 dB and 0 dB base-100h + 3-gram (42.6%, 75.7%) is be
 without LM (51.2%, 84.6%, section 1). The acoustic models differ, so this is not a controlled comparison, but it
 suggests adding the 3-gram to base-960h would help in noise.
 
-## 3. Our own voices: the live demo (no longer read LibriSpeech)
+## 3. Our own voices and accents
 
-**Evidence:** rows `task=demo` and `demo_replay`; `results/asr_demo_history.csv`; `results/demo_recordings/`.
-Five commands, six recordings (29 words), our voices, laptop microphone; the same recordings were replayed on the
-reference.
+**Evidence:** `results/commands_replay.jsonl` (44 recordings of English commands in `results/demo_recordings/`, each
+replayed on the three systems), `results/asr_demo_history.csv` (live demo).
 
-- **WER about 10%** (3 errors in 29 words), instead of 3.4% on LibriSpeech: "weather" became "weazor", "Yoan" became
-  "join", and "call" became "cor". The causes are non-native accents, a first name absent from LibriSpeech, and a
-  laptop microphone. The reference also rose, to about 17% (5 errors). On 29 words the two WERs are **not
-  significantly different**.
-- **Names and domain words.** Without an LM, a CTC model spells what it hears. Words outside LibriSpeech, such as
-  first names or app names, are the most fragile. A 3-gram retrained on the assistant's commands is the natural fix.
+| speaker (words) | no LM | + 3-gram (deployed) | reference transducer |
+|---|---:|---:|---:|
+| all (254) | 33.1% | 24.8% | 19.7% |
+| Grace (124) | 36.3% | 25.0% | 24.2% |
+| Yoan (37) | 48.6% | 29.7% | 13.5% |
+| Eliote, English accent (32) | 15.6% | 12.5% | 18.8% |
+| Eliote, French accent (32, same 5 commands) | 40.6% | 40.6% | 12.5% |
+| first live demo, Grace and Anastassia (29) | 10.3% | 13.8% | 17.2% |
+
+- **Our commands are far harder than LibriSpeech** (24.8% against 2.35% for the deployed system): non-native
+  accents, laptop microphones, names.
+- **Accent.** The same speaker and the same 5 commands go from 15.6% to 40.6% with a French accent. The problem is the
+  ear (wav2vec2 was trained on native speakers), and the 3-gram cannot fix it (40.6% to 40.6%). The reference
+  transducer stays at 12.5%: for accented users we would deploy it.
+- **Statistics.** 4 speakers, two of them with 5-7 commands each: the accent comparison rests on one speaker.
 
 ## 4. Language: English only
 
@@ -128,8 +137,9 @@ reference.
 ## 7. Our system is not on the Pareto front
 
 On every axis we measured (WER, wait after release, commit lag, robustness to noise), the provided transducer is
-better: 2.1% WER and a 37 ms wait, against 3.4% and 97 ms. Our system meets the budget in quiet conditions, and we
-deploy it because it is our own pipeline (D3 model, our streaming policy, an LM we can add and retrain). Re-decoding an
+better: 2.1% WER and a 37 ms wait, against 2.35% and 98 ms for our deployed system, and much more robust to accents
+(12.5% against 40.6%). Our system meets the budget in quiet conditions, and we
+deploy it because it is our own pipeline (D3 model, our streaming policy, the D4 explicit LM that we can retrain). Re-decoding an
 offline model does not reach a model designed for streaming.
 
 ## 8. Statistical limits of our measurements
