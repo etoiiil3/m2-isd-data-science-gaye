@@ -128,3 +128,9 @@ On Snowflake: see `snowflake/notebook_bootstrap.py` (first cell of your notebook
 | `lectures/` | the course slides |
 | `scripts/` | data download |
 | `results/` | your measurements (`results.jsonl`), figures, `pareto.yaml` |
+## Group and contributions
+- **Grace Silva**: recognise_isolated (d1); bench_model and the model zoo, CTC + LM runs and write-up, D3, D4 (d2); budget and pareto.yaml, D5, WAV upload in the demo, limits studies and LIMITS.md, 3-gram on base-960h, streaming figure, voice in the demo recordings (d3, final).
+- **Anastassia Fugier**: acoustic-model sweep, Pareto filter, n-gram LMs, beam pruning, D2 (d1); streaming code (local_agreement, simulate_streaming, stream_native, LocalAgreementSession), measurements on the demo laptop, live demo and recordings (d3).
+- **Eliote Verchère**: word-loop decoder `_build` / `decode_emissions` (d1); `greedy_ctc` (d2); analysis and discussion of the decisions.
+- **Yoan**: bigram LM in the decoder, connected-digit benchmark, D1 (d1); `sweep` (d2); analysis and discussion of the decisions.
+Details: REPORT.md, section Contributions.

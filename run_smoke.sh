@@ -6,3 +6,4 @@
 set -euo pipefail
 python -m pytest -q tests/public
 # add your own commands below, e.g. 20 digit strings through your decoder, or 5 LibriSpeech utterances
+python -m speech.streaming_sim --models facebook/wav2vec2-base-960h --steps 0.5 --n 5 --out results/smoke_streaming.csv --jsonl results/smoke.jsonl
